@@ -117,6 +117,16 @@ def test_a_config_needs_only_the_region():
     assert len(events) == 4 and all(np.isnan(e["magnitude"]) for e in events)
 
 
+def test_workers_with_a_large_grid():
+    picks, stations, _ = synthetic()
+    big = {"xlim_km": (-3000, 3000), "ylim_km": (-3000, 3000)}  # rgrid of ~17,000 nodes: ~136 KB, above the 64 KB pipe buffer
+    config = {**base_config(), **big, "proj": PROJ, "eikonal": {"vel": VEL, "h": 0.5, **big}}
+    one, a1 = association(picks, stations, config)
+    two, a2 = association(picks, stations, {**config, "ncpu": 2})  # before 1.17.1: AssertionError, the grid went through the initializer
+    assert len(one) == len(two) == 4 and a1 == a2
+    assert np.array_equal(located(one, PROJ), located(two, PROJ))
+
+
 if __name__ == "__main__":
     test_config_not_changed_and_reusable()
     test_prebuilt_tables_and_modes()
