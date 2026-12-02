@@ -474,14 +474,17 @@ def association(picks, stations, config, event_idx0=0, method="BGMM", **kwargs):
             context = "fork"
 
         # each task carries only its cluster's picks; config, timestamp0, vel and method reach each worker once through
-        # the initializer. The eikonal tables (MBs) go through a memory-mapped file instead: in the initializer's
-        # arguments they would block the parent until each worker had booted, one worker after another.
+        # the initializer. The eikonal arrays (the tables, MBs, and their grid: a statewide rgrid is ~80 KB) go through
+        # memory-mapped files instead: in the initializer's arguments they would block the parent until each worker had
+        # booted, one worker after another.
         with tempfile.TemporaryDirectory() as tmp:
             shared_config, tables = {**config, "proj": None}, None  # workers see km only; the projection stays here
             if config["eikonal"] is not None:
-                tables = os.path.join(tmp, "eikonal_tt.npy")
-                np.save(tables, config["eikonal"]["tt"])
-                eikonal = {k: v for k, v in config["eikonal"].items() if k != "tt"}
+                tables = {k: os.path.join(tmp, f"eikonal_{k}.npy")
+                          for k, v in config["eikonal"].items() if isinstance(v, np.ndarray)}
+                for k, path in tables.items():
+                    np.save(path, config["eikonal"][k])
+                eikonal = {k: v for k, v in config["eikonal"].items() if k not in tables}
                 shared_config = {**shared_config, "eikonal": eikonal}
             shared = (shared_config, timestamp0, vel, method, tables)
             assert len(pickle.dumps(shared)) < 2**16, "spawn blocks on initializer data above the 64 KB pipe buffer"
@@ -564,8 +567,8 @@ def _init_pool_worker(shared):
 def _init_worker(shared):
     global _SHARED
     config, timestamp0, vel, method, tables = shared
-    if tables is not None:  # the eikonal tables, shared through the page cache rather than copied
-        config["eikonal"]["tt"] = np.load(tables, mmap_mode="r")
+    for k, path in (tables or {}).items():  # the eikonal arrays, shared through the page cache rather than copied
+        config["eikonal"][k] = np.load(path, mmap_mode="r")
     _SHARED = (config, timestamp0, vel, method)
 
 
