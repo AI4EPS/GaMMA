@@ -56,7 +56,7 @@ events, assignments = association(picks, stations, config, method="BGMM")
   - **dbscan_min_samples** (default = 3): picks in a neighbourhood for a core point.
 - **oversample_factor** (default = 5 for BGMM, 1 for GMM): initial events per segment = most picks at one station × this.
 - **covariance_prior** (default = 5 × (1.5², 0.5²)) and **degrees_of_freedom_prior** (default = 5): the Wishart prior on each event's time (s²) and amplitude (log10²) spread. A larger time spread merges events; a smaller one splits them.
-- **ncpu** (default: up to 32): worker processes.
+- **ncpu** (default: up to 32): worker processes. If a worker exits abruptly, parallel association raises `concurrent.futures.process.BrokenProcessPool` instead of returning a partial catalog. If memory is limited, retry with fewer workers or smaller input windows.
 - Filtering: each event is relocated on its own picks, picks beyond the residual limits are dropped, and the event is kept if what remains meets:
   - **min_picks** (default = 5): Minimum picks for associated earthquakes.
     - **min_p_picks**, **min_s_picks** (default = 0): Minimum P and S picks.

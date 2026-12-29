@@ -1,4 +1,5 @@
 import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 import os
 import pickle
@@ -488,13 +489,18 @@ def association(picks, stations, config, event_idx0=0, method="BGMM", **kwargs):
                 shared_config = {**shared_config, "eikonal": eikonal}
             shared = (shared_config, timestamp0, vel, method, tables)
             assert len(pickle.dumps(shared)) < 2**16, "spawn blocks on initializer data above the 64 KB pipe buffer"
-            with _one_thread_env():
-                p = mp.get_context(context).Pool(config["ncpu"], initializer=_init_pool_worker, initargs=(shared,))
-            with p:
+            # A Pool can replace a dead worker without ever returning its task's result.
+            # ProcessPoolExecutor reports BrokenProcessPool instead of waiting indefinitely.
+            with ProcessPoolExecutor(
+                max_workers=config["ncpu"], mp_context=mp.get_context(context),
+                initializer=_init_pool_worker, initargs=(shared,),
+            ) as executor:
                 args = [by_label[k] for k in unique_labels]
-                # imap (in order, like starmap) so a progress bar can follow the clusters as they finish
+                # Workers start on submission, not when the executor is constructed.
+                with _one_thread_env():
+                    ordered = executor.map(_associate_cluster, args, chunksize=chunk_size)
                 progress = tqdm(
-                    p.imap(_associate_cluster, args, chunksize=chunk_size),
+                    ordered,
                     total=len(args),
                     desc=f"Associating {len(data)} picks ({config['ncpu']} CPUs)",
                     unit="cluster",
