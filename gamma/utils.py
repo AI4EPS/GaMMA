@@ -31,13 +31,16 @@ def random_seed():
 
 def estimate_eps(stations, vp, sigma=2.0):
     """DBSCAN's eps (s) from the station spacing: the mean + sigma std of each station's second-nearest neighbour
-    distance, over vp, times 1.5. stations: a DataFrame with x_km, y_km, z_km (or x(km), ...), or an (n, 3) array."""
+    distance, over vp, times 1.5. With two sites, use the only available neighbour.
+    stations: a DataFrame with x_km, y_km, z_km (or x(km), ...), or an (n, 3) array."""
     if isinstance(stations, pd.DataFrame):
         stations = stations[["x_km", "y_km", "z_km"] if "x_km" in stations else ["x(km)", "y(km)", "z(km)"]].values
-    X = np.asarray(stations, dtype=float)
+    X = np.unique(np.asarray(stations, dtype=float), axis=0)
+    if len(X) < 2:
+        raise ValueError("Cannot estimate station spacing from fewer than two sites; set dbscan_eps explicitly.")
     D = np.sqrt(((X[:, np.newaxis, :] - X[np.newaxis, :, :]) ** 2).sum(axis=-1))
     D[D == 0] = np.inf
-    dist = np.sort(D, axis=1)[:, 1]
+    dist = np.sort(D, axis=1)[:, 1 if len(X) > 2 else 0]
     return (np.mean(dist) + sigma * np.std(dist)) / vp * 1.5
 
 
@@ -65,7 +68,8 @@ def convert_picks_csv(picks, stations, config, columns=("longitude", "latitude",
     phase_type = picks["phase_type"].apply(lambda x: x.lower()).to_numpy()
     phase_weight = picks["phase_score"].to_numpy()[:, np.newaxis]
     pick_station_id = picks.apply(lambda x: x.station_id + "_" + x.phase_type, axis=1).to_numpy()
-    nan_idx = meta.isnull().any(axis=1)
+    # Optional station metadata (e.g. a blank comment) must not discard valid picks.
+    nan_idx = meta["station_id"].isna().to_numpy() | ~np.isfinite(locs).all(axis=1)
     return (
         data[~nan_idx],
         locs[~nan_idx],

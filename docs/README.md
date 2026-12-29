@@ -69,6 +69,20 @@ events, assignments = association(picks, stations, config, method="BGMM")
 
 Speed is set by **dbscan_eps** and **oversample_factor**: larger values associate better and slower.
 
+### If a small network returns no events
+
+Start with a short window around one event and count the picks that have a matching station ID and coordinates. Three stations with one P and one S each give six picks. Three P picks alone fall short of the default `min_picks=5` and do not meet the default S score sum. These are separate checks. A blank optional station field such as a comment is not a missing coordinate.
+
+For a local network, check that the projection and bounds use km, station `z_km` is positive down, and the velocities are in km/s. To isolate segmentation from event filtering, try the same short window as one segment with a projection:
+
+```python
+# config includes proj and the local xlim_km, ylim_km and zlim_km.
+trial = {**config, "segment": None, "use_amplitude": False, "ncpu": 1}
+events, assignments = association(picks, stations, trial)
+```
+
+If this recovers the event, check the pick scores and DBSCAN neighbourhood before changing the event filters. The automatic time scale uses the second-nearest station with picks, or the only neighbour when two sites contribute. With a single location, set `dbscan_eps` explicitly to segment by time. Segmentation alone does not constrain a hypocentre. Check the station geometry, residuals and depth sensitivity before interpreting locations.
+
 - Synthetic Example
 
 ![Association result](https://raw.githubusercontent.com/AI4EPS/GaMMA/main/docs/assets/result_eq05_err0.0_fp0.0_amp1.png)
